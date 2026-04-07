@@ -1,0 +1,15 @@
+[Unit]
+Description=Pomodoro daemon
+Documentation=https://github.com/wakeupfern/pomo
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/pomo daemon
+Restart=on-failure
+RestartSec=3s
+# Give the daemon time to write history/state on SIGTERM
+TimeoutStopSec=5s
+
+[Install]
+WantedBy=default.target
