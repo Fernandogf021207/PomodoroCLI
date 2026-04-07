@@ -70,52 +70,82 @@ func daemonCmd() *cobra.Command {
 // ─── start ────────────────────────────────────────────────────────────────────
 
 func startCmd() *cobra.Command {
-	return &cobra.Command{
+	var watch bool
+	cmd := &cobra.Command{
 		Use:   "start [work|break|long]",
 		Short: "Start a session (default: work)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			client, err := newClient()
+			paths, _, err := loadPaths()
 			if err != nil {
 				return err
 			}
+			client := app.NewClient(paths)
 			mode := "work"
 			if len(args) > 0 {
 				mode = args[0]
 			}
-			return client.Start(mode)
+			if err := client.Start(mode); err != nil {
+				return err
+			}
+			if watch {
+				return tui.Watch(paths.Socket)
+			}
+			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "show live progress bar after starting")
+	return cmd
 }
 
 // ─── pause / resume / stop ────────────────────────────────────────────────────
 
 func pauseCmd() *cobra.Command {
-	return &cobra.Command{
+	var watch bool
+	cmd := &cobra.Command{
 		Use:   "pause",
 		Short: "Pause the running session",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			c, err := newClient()
+			paths, _, err := loadPaths()
 			if err != nil {
 				return err
 			}
-			return c.Pause()
+			client := app.NewClient(paths)
+			if err := client.Pause(); err != nil {
+				return err
+			}
+			if watch {
+				return tui.Watch(paths.Socket)
+			}
+			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "show live progress bar after pausing")
+	return cmd
 }
 
 func resumeCmd() *cobra.Command {
-	return &cobra.Command{
+	var watch bool
+	cmd := &cobra.Command{
 		Use:   "resume",
 		Short: "Resume the paused session",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			c, err := newClient()
+			paths, _, err := loadPaths()
 			if err != nil {
 				return err
 			}
-			return c.Resume()
+			client := app.NewClient(paths)
+			if err := client.Resume(); err != nil {
+				return err
+			}
+			if watch {
+				return tui.Watch(paths.Socket)
+			}
+			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "show live progress bar after resuming")
+	return cmd
 }
 
 func stopCmd() *cobra.Command {
@@ -127,6 +157,8 @@ func stopCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// After stop the daemon returns to idle; watch would show the
+			// idle screen which is not useful, so --watch is not offered here.
 			return c.Stop()
 		},
 	}
