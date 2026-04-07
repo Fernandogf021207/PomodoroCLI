@@ -40,6 +40,7 @@ const (
 	CmdCycles   = "cycles"
 	CmdToday    = "today"
 	CmdShutdown = "shutdown"
+	CmdReload   = "reload"
 )
 
 // Request is sent from the CLI client to the daemon.

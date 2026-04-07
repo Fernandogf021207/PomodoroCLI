@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -10,10 +11,14 @@ import (
 	"github.com/wakeupfern/pomo/internal/config"
 	"github.com/wakeupfern/pomo/internal/daemon"
 	"github.com/wakeupfern/pomo/internal/runtime"
+	"github.com/wakeupfern/pomo/internal/tui"
 	"github.com/wakeupfern/pomo/internal/version"
 )
 
 func main() {
+	// Wire config.Set into the app package to avoid an import cycle.
+	app.SetConfigSetFn(config.Set)
+
 	if err := rootCmd().Execute(); err != nil {
 		os.Exit(1)
 	}
@@ -22,7 +27,7 @@ func main() {
 func rootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:          "pomo",
-		Short:        "Pomodoro timer daemon and client",
+		Short:        "Pomodoro timer — daemon and client",
 		SilenceUsage: true,
 	}
 	root.AddCommand(
@@ -32,8 +37,11 @@ func rootCmd() *cobra.Command {
 		resumeCmd(),
 		stopCmd(),
 		statusCmd(),
+		watchCmd(),
 		cyclesCmd(),
 		todayCmd(),
+		reloadCmd(),
+		configCmd(),
 		shutdownCmd(),
 		versionCmd(),
 	)
@@ -46,12 +54,11 @@ func daemonCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "daemon",
 		Short: "Start the pomo daemon (usually managed by systemd)",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			paths, cfg, err := loadPaths()
 			if err != nil {
 				return err
 			}
-			// Write default config if missing.
 			if err := config.WriteDefault(paths.ConfigFile); err != nil {
 				fmt.Fprintf(os.Stderr, "pomo: warning: cannot write default config: %v\n", err)
 			}
@@ -81,50 +88,46 @@ func startCmd() *cobra.Command {
 	}
 }
 
-// ─── pause ────────────────────────────────────────────────────────────────────
+// ─── pause / resume / stop ────────────────────────────────────────────────────
 
 func pauseCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "pause",
 		Short: "Pause the running session",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			client, err := newClient()
+			c, err := newClient()
 			if err != nil {
 				return err
 			}
-			return client.Pause()
+			return c.Pause()
 		},
 	}
 }
-
-// ─── resume ───────────────────────────────────────────────────────────────────
 
 func resumeCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "resume",
 		Short: "Resume the paused session",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			client, err := newClient()
+			c, err := newClient()
 			if err != nil {
 				return err
 			}
-			return client.Resume()
+			return c.Resume()
 		},
 	}
 }
 
-// ─── stop ─────────────────────────────────────────────────────────────────────
-
 func stopCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "stop",
-		Short: "Stop the current session (marks it as interrupted)",
+		Short: "Stop and mark the current session as interrupted",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			client, err := newClient()
+			c, err := newClient()
 			if err != nil {
 				return err
 			}
-			return client.Stop()
+			return c.Stop()
 		},
 	}
 }
@@ -137,34 +140,48 @@ func statusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show current session status",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			client, err := newClient()
+			c, err := newClient()
 			if err != nil {
 				return err
 			}
-			return client.Status(jsonOut)
+			return c.Status(jsonOut)
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output as JSON")
 	return cmd
 }
 
-// ─── cycles ───────────────────────────────────────────────────────────────────
+// ─── watch ────────────────────────────────────────────────────────────────────
+
+func watchCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "watch",
+		Short: "Live progress bar — updates every second (Ctrl+C to exit)",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			paths, _, err := loadPaths()
+			if err != nil {
+				return err
+			}
+			return tui.Watch(paths.Socket)
+		},
+	}
+}
+
+// ─── cycles / today ───────────────────────────────────────────────────────────
 
 func cyclesCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "cycles",
 		Short: "Show completed work sessions today",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			client, err := newClient()
+			c, err := newClient()
 			if err != nil {
 				return err
 			}
-			return client.Cycles()
+			return c.Cycles()
 		},
 	}
 }
-
-// ─── today ────────────────────────────────────────────────────────────────────
 
 func todayCmd() *cobra.Command {
 	var jsonOut bool
@@ -172,29 +189,92 @@ func todayCmd() *cobra.Command {
 		Use:   "today",
 		Short: "Show today's session summary",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			client, err := newClient()
+			c, err := newClient()
 			if err != nil {
 				return err
 			}
-			return client.Today(jsonOut)
+			return c.Today(jsonOut)
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output as JSON")
 	return cmd
 }
 
-// ─── shutdown ─────────────────────────────────────────────────────────────────
+// ─── reload / shutdown ────────────────────────────────────────────────────────
+
+func reloadCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "reload",
+		Short: "Ask the daemon to re-read its config file",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			c, err := newClient()
+			if err != nil {
+				return err
+			}
+			return c.Reload()
+		},
+	}
+}
 
 func shutdownCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "shutdown",
 		Short: "Ask the daemon to exit cleanly",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			client, err := newClient()
+			c, err := newClient()
 			if err != nil {
 				return err
 			}
-			return client.Shutdown()
+			return c.Shutdown()
+		},
+	}
+}
+
+// ─── config ───────────────────────────────────────────────────────────────────
+
+func configCmd() *cobra.Command {
+	cfg := &cobra.Command{
+		Use:   "config",
+		Short: "Manage pomo configuration",
+	}
+	cfg.AddCommand(configSetCmd(), configGetCmd())
+	return cfg
+}
+
+func configSetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "set <key>=<value>",
+		Short: "Set a config key (e.g. timer.work=15m)",
+		Example: `  pomo config set timer.work=15m
+  pomo config set timer.short_break=5m
+  pomo config set notification.on_start=true`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			paths, _, err := loadPaths()
+			if err != nil {
+				return err
+			}
+			parts := strings.SplitN(args[0], "=", 2)
+			if len(parts) != 2 {
+				return fmt.Errorf("expected key=value, got %q", args[0])
+			}
+			c := app.NewClient(paths)
+			return c.ConfigSet(paths.ConfigFile, parts[0], parts[1])
+		},
+	}
+}
+
+func configGetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "get",
+		Short: "Show the path to the config file",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			paths, _, err := loadPaths()
+			if err != nil {
+				return err
+			}
+			fmt.Println(paths.ConfigFile)
+			return nil
 		},
 	}
 }
@@ -222,7 +302,6 @@ func loadPaths() (*runtime.Paths, *config.Config, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	// Allow config to override socket/log paths.
 	if cfg.Daemon.Socket != "" {
 		paths.Socket = cfg.Daemon.Socket
 	}

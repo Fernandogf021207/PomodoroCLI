@@ -169,6 +169,37 @@ func (c *Client) Shutdown() error {
 	})
 }
 
+// Reload tells the daemon to re-read its config file.
+func (c *Client) Reload() error {
+	return c.simpleCmd(ipc.CmdReload, func(_ ipc.Response) error {
+		fmt.Println("daemon config reloaded.")
+		return nil
+	})
+}
+
+// ConfigSet updates a single config key in the file and asks the daemon to reload.
+// configPath is the path to config.toml (resolved from XDG paths).
+func (c *Client) ConfigSet(configPath, key, value string) error {
+	// Lazy import to avoid circular dependency — config is only needed here.
+	// We call the global config.Set which modifies the file.
+	if err := configSet(configPath, key, value); err != nil {
+		return err
+	}
+	fmt.Printf("config: %s = %s\n", key, value)
+	// Ask daemon to reload; warn but don't fail if daemon isn't running.
+	if err := c.Reload(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: config saved but daemon reload failed (%v)\n", err)
+		fmt.Fprintln(os.Stderr, "  restart the daemon to apply changes")
+	}
+	return nil
+}
+
+// configSet is a package-level var so it can be set by main to avoid import cycles.
+var configSet func(path, key, value string) error
+
+// SetConfigSetFn wires the config.Set function at startup.
+func SetConfigSetFn(fn func(path, key, value string) error) { configSet = fn }
+
 // ─── internal helpers ─────────────────────────────────────────────────────────
 
 func (c *Client) simpleCmd(cmd string, handle func(ipc.Response) error) error {
