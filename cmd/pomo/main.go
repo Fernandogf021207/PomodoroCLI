@@ -70,7 +70,7 @@ func daemonCmd() *cobra.Command {
 // ─── start ────────────────────────────────────────────────────────────────────
 
 func startCmd() *cobra.Command {
-	var watch bool
+	var detach bool
 	cmd := &cobra.Command{
 		Use:   "start [work|break|long]",
 		Short: "Start a session (default: work)",
@@ -88,20 +88,20 @@ func startCmd() *cobra.Command {
 			if err := client.Start(mode); err != nil {
 				return err
 			}
-			if watch {
+			if !detach {
 				return tui.Watch(paths.Socket)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "show live progress bar after starting")
+	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "don't show live progress bar after starting")
 	return cmd
 }
 
 // ─── pause / resume / stop ────────────────────────────────────────────────────
 
 func pauseCmd() *cobra.Command {
-	var watch bool
+	var detach bool
 	cmd := &cobra.Command{
 		Use:   "pause",
 		Short: "Pause the running session",
@@ -114,18 +114,18 @@ func pauseCmd() *cobra.Command {
 			if err := client.Pause(); err != nil {
 				return err
 			}
-			if watch {
+			if !detach {
 				return tui.Watch(paths.Socket)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "show live progress bar after pausing")
+	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "don't show live progress bar after pausing")
 	return cmd
 }
 
 func resumeCmd() *cobra.Command {
-	var watch bool
+	var detach bool
 	cmd := &cobra.Command{
 		Use:   "resume",
 		Short: "Resume the paused session",
@@ -138,13 +138,13 @@ func resumeCmd() *cobra.Command {
 			if err := client.Resume(); err != nil {
 				return err
 			}
-			if watch {
+			if !detach {
 				return tui.Watch(paths.Socket)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "show live progress bar after resuming")
+	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "don't show live progress bar after resuming")
 	return cmd
 }
 
@@ -168,18 +168,24 @@ func stopCmd() *cobra.Command {
 
 func statusCmd() *cobra.Command {
 	var jsonOut bool
+	var detach bool
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show current session status",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			c, err := newClient()
+			paths, _, err := loadPaths()
 			if err != nil {
 				return err
 			}
+			if !detach && !jsonOut {
+				return tui.Watch(paths.Socket)
+			}
+			c := app.NewClient(paths)
 			return c.Status(jsonOut)
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output as JSON")
+	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "show a single-line static status summary")
 	return cmd
 }
 

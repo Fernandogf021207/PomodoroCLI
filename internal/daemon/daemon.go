@@ -340,11 +340,14 @@ func (d *Daemon) onTimerFired() {
 	dur := d.durationFor(mode)
 	soundPath := d.cfg.Notification.Sound // capture under lock
 	autoStart := d.cfg.Timer.AutoStartBreaks
+	onFinish := d.cfg.Notification.OnFinish
 	d.cancelTimer()
 	d.resetLocked()
 	d.mu.Unlock()
 
-	go d.notifier.Send(finishSummary(mode), "")
+	if onFinish {
+		go d.notifier.Send(finishSummary(mode), "")
+	}
 	go sound.Play(soundPath)
 	go d.appendHistory(mode, dur, elapsed, true, false)
 	log.Printf("[daemon] %s completed", mode)
@@ -418,7 +421,7 @@ func (d *Daemon) buildSnapshot() state.Snapshot {
 		if remaining < 0 {
 			remaining = 0
 		}
-		snap.RemainingS = int64(remaining.Seconds())
+		snap.RemainingS = int64(remaining.Seconds() + 0.5)
 	}
 	if d.paused && !d.pausedAt.IsZero() {
 		snap.PausedAt = d.pausedAt.UTC().Format(time.RFC3339)
@@ -491,11 +494,11 @@ func startSummary(mode ipc.Mode, dur time.Duration) string {
 func finishSummary(mode ipc.Mode) string {
 	switch mode {
 	case ipc.ModeWork:
-		return "✅ Work session complete"
+		return "👨‍🍳 Work session complete"
 	case ipc.ModeShortBreak:
-		return "⏰ Break complete"
+		return "👨‍🍳 Break complete"
 	case ipc.ModeLongBreak:
-		return "⏰ Long break complete"
+		return "👨‍🍳 Long break complete"
 	}
 	return "pomo finished"
 }

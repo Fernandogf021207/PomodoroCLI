@@ -61,22 +61,12 @@ func (c *Client) Start(modeAlias string) error {
 		return rpcError(resp)
 	}
 
-	var data ipc.StatusData
-	if err := json.Unmarshal(resp.Data, &data); err != nil {
-		return err
-	}
-	printStatus(data)
 	return nil
 }
 
 // Pause sends a pause command.
 func (c *Client) Pause() error {
 	return c.simpleCmd(ipc.CmdPause, func(resp ipc.Response) error {
-		var data ipc.StatusData
-		if err := json.Unmarshal(resp.Data, &data); err != nil {
-			return err
-		}
-		printStatus(data)
 		return nil
 	})
 }
@@ -84,11 +74,6 @@ func (c *Client) Pause() error {
 // Resume sends a resume command.
 func (c *Client) Resume() error {
 	return c.simpleCmd(ipc.CmdResume, func(resp ipc.Response) error {
-		var data ipc.StatusData
-		if err := json.Unmarshal(resp.Data, &data); err != nil {
-			return err
-		}
-		printStatus(data)
 		return nil
 	})
 }
@@ -242,23 +227,17 @@ func printStatus(d ipc.StatusData) {
 
 	modeStr := modeLabel(d.Mode)
 	phaseStr := string(d.Phase)
-
-	fmt.Printf("status:   %s (%s)\n", modeStr, phaseStr)
-	if d.DurationS > 0 {
-		fmt.Printf("duration: %s\n", formatSecs(d.DurationS))
-		fmt.Printf("elapsed:  %s\n", formatSecs(d.ElapsedS))
-		fmt.Printf("remaining:%s\n", formatSecs(d.RemainingS))
+	if d.PausedAt != "" {
+		phaseStr = "paused"
 	}
+
+	fmt.Printf("🍅 %s (%s) — %s remaining", modeStr, phaseStr, formatSecs(d.RemainingS))
 	if d.EndsAt != "" {
 		if t, err := time.Parse(time.RFC3339, d.EndsAt); err == nil {
-			fmt.Printf("ends at:  %s\n", t.Local().Format("15:04:05"))
+			fmt.Printf(" (ends at %s)", t.Local().Format("15:04"))
 		}
 	}
-	if d.PausedAt != "" {
-		if t, err := time.Parse(time.RFC3339, d.PausedAt); err == nil {
-			fmt.Printf("paused at:%s\n", t.Local().Format("15:04:05"))
-		}
-	}
+	fmt.Println()
 }
 
 func printToday(d ipc.TodayData) {

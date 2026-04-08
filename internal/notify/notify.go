@@ -66,14 +66,14 @@ func (n *Notifier) Send(summary, body string) {
 	call := obj.Call(
 		dbusInterface+".Notify",
 		0,
-		n.appName,    // app_name
-		uint32(0),    // replaces_id (0 = new notification)
-		"",           // app_icon
-		summary,      // summary
-		body,         // body
-		[]string{},   // actions
-		hints,        // hints
-		int32(-1),    // expire_timeout (-1 = server default)
+		n.appName,  // app_name
+		uint32(0),  // replaces_id (0 = new notification)
+		"",         // app_icon
+		summary,    // summary
+		body,       // body
+		[]string{}, // actions
+		hints,      // hints
+		int32(0),   // expire_timeout (0 = server default)
 	)
 	if call.Err != nil {
 		log.Printf("[notify] send failed: %v", call.Err)
